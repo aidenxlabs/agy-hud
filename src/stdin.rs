@@ -85,26 +85,23 @@ pub fn get_context_usage(
         .as_ref()
         .and_then(|w| w.context_window_size)
         .unwrap_or(0);
-    let native = stdin
-        .context_window
-        .as_ref()
-        .and_then(|w| w.used_percentage);
 
-    if let Some(nat) = native
-        && nat.is_finite()
-        && nat > 0.0
-    {
+    if tokens > 0 && size > 0 {
         return ContextUsage {
-            percent: clamp_percent(nat),
+            percent: clamp_percent((tokens as f64 / size as f64) * 100.0),
             tokens,
             size,
         };
     }
 
-    let percent = if size > 0 {
-        clamp_percent((tokens as f64 / size as f64) * 100.0)
-    } else {
-        0
+    let native = stdin
+        .context_window
+        .as_ref()
+        .and_then(|w| w.used_percentage);
+
+    let percent = match native {
+        Some(nat) if nat.is_finite() && nat > 0.0 => clamp_percent(nat),
+        _ => 0,
     };
     ContextUsage {
         percent,

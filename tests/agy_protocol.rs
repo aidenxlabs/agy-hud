@@ -503,6 +503,10 @@ fn agy_cli_transcript_path_fallback_and_native_telemetry_fields() {
         "must load todos from healed transcript:\n{rendered}"
     );
     assert!(
+        rendered.contains("38% (400k/1.0M)"),
+        "must compute context percentage from tokens / physical context_window_size:\n{rendered}"
+    );
+    assert!(
         rendered.contains(">200k"),
         "must render exceeds_200k_tokens badge:\n{rendered}"
     );

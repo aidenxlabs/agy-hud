@@ -140,6 +140,10 @@ fn context_thresholds_token_breakdown_and_full_capacity() {
     let mut ctx = base_ctx();
     if let Some(cw) = &mut ctx.stdin.context_window {
         cw.used_percentage = Some(88.0);
+        if let Some(cur) = &mut cw.current_usage {
+            cur.input_tokens = Some(116_000);
+            cur.cache_read_input_tokens = Some(60_000);
+        }
     }
     let lines = render_hud(&ctx, Some(140), FIXED_NOW_MS);
     assert!(lines.len() >= 2);
@@ -150,7 +154,7 @@ fn context_thresholds_token_breakdown_and_full_capacity() {
     let plain = strip_ansi(&lines[1]);
     assert!(plain.contains("88%"));
     assert!(
-        plain.contains("in: 24k"),
+        plain.contains("in: 116k"),
         "missing input token breakdown in {plain}"
     );
     assert!(
@@ -158,7 +162,8 @@ fn context_thresholds_token_breakdown_and_full_capacity() {
         "missing cache breakdown in {plain}"
     );
 
-    // Preserve the host percentage while showing the full advertised capacity.
+    // Compute percentage against the model's physical context_window_size rather than
+    // upstream compaction-budget used_percentage when live tokens and size are both known.
     let mut ctx2 = base_ctx();
     ctx2.config.display.context_value = ContextValueMode::Both;
     if let Some(cw) = &mut ctx2.stdin.context_window {
@@ -167,7 +172,61 @@ fn context_thresholds_token_breakdown_and_full_capacity() {
     }
     let lines2 = render_hud(&ctx2, Some(140), FIXED_NOW_MS);
     let plain2 = strip_ansi(&lines2[1]);
-    assert!(plain2.contains("42% (84k/1.0M)"), "{plain2}");
+    assert!(plain2.contains("8% (84k/1.0M)"), "{plain2}");
+
+    // Real agy 1M model case: 431k tokens out of 1,048,576 physical window with
+    // agy reporting used_percentage = 85.0 (against 512k compaction threshold) + >200k.
+    let mut agy_ctx = base_ctx();
+    agy_ctx.config.display.context_value = ContextValueMode::Both;
+    agy_ctx.stdin.exceeds_200k_tokens = Some(true);
+    agy_ctx.stdin.context_window = Some(ContextWindowPayload {
+        context_window_size: Some(1_048_576),
+        total_input_tokens: Some(435_200),
+        total_output_tokens: Some(12_000),
+        current_usage: Some(CurrentUsagePayload {
+            input_tokens: Some(11_000),
+            output_tokens: Some(800),
+            cache_creation_input_tokens: Some(0),
+            cache_read_input_tokens: Some(420_000),
+        }),
+        used_percentage: Some(85.0),
+        remaining_percentage: Some(15.0),
+    });
+    let agy_lines = render_hud(&agy_ctx, Some(140), FIXED_NOW_MS);
+    assert!(
+        !agy_lines[1].contains("\x1b[31m"),
+        "41% of 1.0M physical window must not trigger critical red: {}",
+        agy_lines[1]
+    );
+    let agy_plain = strip_ansi(&agy_lines[1]);
+    assert!(
+        agy_plain.contains("41% (431k/1.0M) >200k"),
+        "expected 41% (431k/1.0M) >200k, got: {agy_plain}"
+    );
+
+    // Compact layout must also use physical window percentage (41%, not 85%).
+    agy_ctx.config.line_layout = LineLayout::Compact;
+    let compact_lines = render_hud(&agy_ctx, Some(140), FIXED_NOW_MS);
+    let compact_plain = strip_ansi(&compact_lines[0]);
+    assert!(
+        compact_plain.contains("Context 41%"),
+        "expected compact Context 41%, got: {compact_plain}"
+    );
+
+    // Fallback to native used_percentage still works when token counts are absent.
+    let mut pct_only_ctx = base_ctx();
+    pct_only_ctx.stdin.context_window = Some(ContextWindowPayload {
+        context_window_size: Some(200_000),
+        used_percentage: Some(64.0),
+        current_usage: None,
+        ..Default::default()
+    });
+    let pct_only_lines = render_hud(&pct_only_ctx, Some(140), FIXED_NOW_MS);
+    let pct_only_plain = strip_ansi(&pct_only_lines[1]);
+    assert!(
+        pct_only_plain.contains("64%"),
+        "expected fallback to native 64% when tokens are 0, got: {pct_only_plain}"
+    );
 }
 
 #[test]
