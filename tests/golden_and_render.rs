@@ -927,18 +927,30 @@ fn worktree_line_expanded_inline_compact_cap_and_sanitization() {
     let lines_b = render_hud(&ctx, Some(140), FIXED_NOW_MS);
     assert!(strip_ansi(&lines_b[1]).starts_with("工作树: "));
 
-    // Case C
+    // Case C: Expanded + Inline
     ctx.config.language = agy_hud::i18n::Language::En;
-    ctx.config.line_layout = LineLayout::Compact;
+    ctx.config.line_layout = LineLayout::Expanded;
     ctx.config.git_status.worktree_layout = WorktreeLayout::Inline;
-    let lines_c = render_hud(&ctx, Some(140), FIXED_NOW_MS);
-    let c_stripped = lines_c
+    let lines_c1 = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let c1_stripped = lines_c1
         .iter()
         .map(|s| strip_ansi(s))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(!c_stripped.contains("Worktrees:"));
-    assert!(strip_ansi(&lines_c[0]).contains("git:(worktree-hud-demo* ⎇ hud-demo)"));
+    assert!(!c1_stripped.contains("Worktrees:"));
+    assert!(strip_ansi(&lines_c1[0]).contains("git:(worktree-hud-demo* ⎇ hud-demo)"));
+
+    // Case C2: Compact + Line
+    ctx.config.line_layout = LineLayout::Compact;
+    ctx.config.git_status.worktree_layout = WorktreeLayout::Line;
+    let lines_c2 = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let c2_stripped = lines_c2
+        .iter()
+        .map(|s| strip_ansi(s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!c2_stripped.contains("Worktrees:"));
+    assert!(strip_ansi(&lines_c2[0]).contains("git:(worktree-hud-demo* ⎇ hud-demo)"));
 
     // Case D
     ctx.config.line_layout = LineLayout::Expanded;

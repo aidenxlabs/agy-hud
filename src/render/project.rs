@@ -705,7 +705,7 @@ pub fn render_worktrees_line(ctx: &RenderContext) -> Option<String> {
     let out = format!(
         "{}{}",
         paint(&colors.label, &format!("{label}: ")),
-        items.join(&paint(&colors.label, " │ "))
+        items.join(" │ ")
     );
     Some(out)
 }

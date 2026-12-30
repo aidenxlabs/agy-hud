@@ -225,6 +225,9 @@ fn worktree_porcelain_parser_and_live_git_discovery() {
 
     // 1. Nested worktree (.claude/worktrees/hud-demo) + detached + prunable + bare + missing dir
     let sample = "\
+worktree /Users/dev/claude-hud.git
+bare
+
 worktree /Users/dev/claude-hud
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
@@ -235,6 +238,10 @@ branch refs/heads/worktree-hud-demo
 
 worktree /Users/dev/claude-hud-detached
 HEAD abcdef0123456789abcdef0123456789abcdef01
+detached
+
+worktree /Users/dev/claude-hud-detached-non-ascii
+HEAD ✨1111111
 detached
 
 worktree /Users/dev/claude-hud-ghost
@@ -251,7 +258,7 @@ branch refs/heads/deleted
         Path::new("/Users/dev/claude-hud/.claude/worktrees/hud-demo/src"),
         |p| p != Path::new("/Users/dev/claude-hud-deleted"),
     );
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
     assert_eq!(entries[0].name, "claude-hud");
     assert_eq!(entries[0].branch, "main");
     assert!(entries[0].is_main && !entries[0].is_current);
@@ -260,6 +267,8 @@ branch refs/heads/deleted
     assert!(!entries[1].is_main && entries[1].is_current);
     assert_eq!(entries[2].branch, "detached:abcdef0");
     assert!(!entries[2].is_main && !entries[2].is_current);
+    assert_eq!(entries[3].branch, "(detached)");
+    assert!(!entries[3].is_main && !entries[3].is_current);
 
     // 2. Sibling prefix collision: /work/app vs /work/app-wt
     let sibling_sample = "\

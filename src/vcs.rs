@@ -550,7 +550,7 @@ pub fn parse_github_remote_url(remote: &str) -> Option<GitRepoIdentity> {
     })
 }
 
-pub fn has_potential_linked_worktrees(cwd: &Path) -> bool {
+fn has_potential_linked_worktrees(cwd: &Path) -> bool {
     let Some(dot_git) = find_dot_git_entry(cwd) else {
         return false;
     };
@@ -608,7 +608,7 @@ pub fn parse_git_worktree_porcelain<F: Fn(&Path) -> bool>(
 
                     if !is_prunable && !path.is_empty() && path_exists(Path::new(&path)) {
                         let final_branch = if is_detached {
-                            if sha.len() >= 7 {
+                            if sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
                                 format!("detached:{}", &sha[..7])
                             } else {
                                 "(detached)".to_owned()
@@ -625,9 +625,9 @@ pub fn parse_git_worktree_porcelain<F: Fn(&Path) -> bool>(
                             .unwrap_or_default();
 
                         entries.push(WorktreeEntry {
-                            name: sanitize_display_text(&name).to_string(),
+                            name: sanitize_display_text(&name),
                             path,
-                            branch: sanitize_display_text(&final_branch).to_string(),
+                            branch: sanitize_display_text(&final_branch),
                             is_main,
                             is_current: false,
                         });
