@@ -1018,3 +1018,42 @@ fn plugin_manifest_skill_and_examples_are_valid() {
         );
     }
 }
+
+#[test]
+fn worktree_layout_config_validation_and_i18n() {
+    use agy_hud::config::{HudConfig, WorktreeLayout, apply_validated_overrides};
+    use agy_hud::i18n::{Language, MessageKey, t};
+
+    assert_eq!(
+        HudConfig::default().git_status.worktree_layout,
+        WorktreeLayout::Line
+    );
+    assert_eq!(t(Language::En, MessageKey::LabelWorktrees), "Worktrees");
+    assert_eq!(t(Language::ZhHans, MessageKey::LabelWorktrees), "工作树");
+    assert_eq!(t(Language::ZhHant, MessageKey::LabelWorktrees), "工作樹");
+    assert_eq!(t(Language::PtBr, MessageKey::LabelWorktrees), "Worktrees");
+
+    let mut patch = serde_json::Map::new();
+    patch.insert(
+        "gitStatus".to_owned(),
+        serde_json::json!({ "worktreeLayout": "inline" }),
+    );
+    let mut probs = Vec::new();
+    let cfg = apply_validated_overrides(HudConfig::default(), &patch, &mut probs);
+    assert!(probs.is_empty(), "unexpected problems: {probs:?}");
+    assert_eq!(cfg.git_status.worktree_layout, WorktreeLayout::Inline);
+
+    let mut bad_patch = serde_json::Map::new();
+    bad_patch.insert(
+        "gitStatus".to_owned(),
+        serde_json::json!({ "worktreeLayout": "grid" }),
+    );
+    let mut bad_probs = Vec::new();
+    let fallback_cfg = apply_validated_overrides(HudConfig::default(), &bad_patch, &mut bad_probs);
+    assert_eq!(bad_probs.len(), 1);
+    assert!(bad_probs[0].contains("gitStatus.worktreeLayout"));
+    assert_eq!(
+        fallback_cfg.git_status.worktree_layout,
+        WorktreeLayout::Line
+    );
+}

@@ -89,6 +89,12 @@ pub const SCHEMA_ENTRIES: &[SchemaEntry] = &[
         free_text: false,
     },
     SchemaEntry {
+        key: "gitStatus.worktreeLayout",
+        value_type: "\"line\" | \"inline\"",
+        description: "Render git worktrees as a standalone overview line in expanded mode or an inline badge",
+        free_text: false,
+    },
+    SchemaEntry {
         key: "gitStatus.branchOverflow",
         value_type: "\"truncate\" | \"wrap\"",
         description: "Truncate git block inline or allow wrapping onto its own segment boundary",

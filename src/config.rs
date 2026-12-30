@@ -146,6 +146,14 @@ pub enum AddedDirsLayout {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum WorktreeLayout {
+    #[default]
+    Line,
+    Inline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ContextValueMode {
     #[default]
     Percent,
@@ -337,6 +345,7 @@ pub struct GitStatusConfig {
     pub show_ahead_behind: bool,
     pub show_file_stats: bool,
     pub show_worktree: bool,
+    pub worktree_layout: WorktreeLayout,
     pub branch_overflow: BranchOverflow,
     pub protected_branches: Vec<String>,
     pub push_warning_threshold: usize,
@@ -351,6 +360,7 @@ impl Default for GitStatusConfig {
             show_ahead_behind: false,
             show_file_stats: false,
             show_worktree: false,
+            worktree_layout: WorktreeLayout::Line,
             branch_overflow: BranchOverflow::Truncate,
             protected_branches: Vec::new(),
             push_warning_threshold: 0,
@@ -996,6 +1006,7 @@ pub fn check_value(key: &str, value: &Value) -> Option<String> {
             }
             None
         }
+        "gitStatus.worktreeLayout" => check_enum(key, value, &["line", "inline"]),
         "gitStatus.branchOverflow" => check_enum(key, value, &["truncate", "wrap"]),
         "gitStatus.protectedBranches" => {
             let ok = value

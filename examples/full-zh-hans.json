@@ -14,6 +14,7 @@
     "showAheadBehind": true,
     "showFileStats": true,
     "showWorktree": true,
+    "worktreeLayout": "line",
     "protectedBranches": ["main", "master", "production"],
     "pushWarningThreshold": 5,
     "pushCriticalThreshold": 15
