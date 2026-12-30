@@ -278,7 +278,18 @@ branch refs/heads/feat
     );
     assert!(sib[1].is_current);
 
-    // 3. Live git repo: single checkout -> empty worktrees; add nested worktree -> discovered from both main & linked
+    // 3. Malicious ANSI/OSC escape injection
+    let malicious_sample = "\
+worktree /work/escape/\x1b[31mred-dir\x1b[0m
+HEAD 5555555555555555555555555555555555555555
+branch refs/heads/\x1b[31mred-branch\x1b[0m
+";
+    let mal = parse_git_worktree_porcelain(malicious_sample, Path::new("/work"), |_| true);
+    assert_eq!(mal.len(), 1);
+    assert_eq!(mal[0].name, "red-dir");
+    assert_eq!(mal[0].branch, "red-branch");
+
+    // 4. Live git repo: single checkout -> empty worktrees; add nested worktree -> discovered from both main & linked
     let root = unique_temp_dir("wt_live");
     let main_repo = root.join("main-repo");
     let _ = fs::create_dir_all(&main_repo);

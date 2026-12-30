@@ -558,7 +558,9 @@ pub fn has_potential_linked_worktrees(cwd: &Path) -> bool {
         return true;
     }
     let worktrees_dir = dot_git.join("worktrees");
-    if worktrees_dir.is_dir() && let Ok(mut it) = fs::read_dir(worktrees_dir) {
+    if worktrees_dir.is_dir()
+        && let Ok(mut it) = fs::read_dir(worktrees_dir)
+    {
         return it.next().is_some();
     }
     false
@@ -623,9 +625,9 @@ pub fn parse_git_worktree_porcelain<F: Fn(&Path) -> bool>(
                             .unwrap_or_default();
 
                         entries.push(WorktreeEntry {
-                            name,
+                            name: sanitize_display_text(&name).to_string(),
                             path,
-                            branch: final_branch,
+                            branch: sanitize_display_text(&final_branch).to_string(),
                             is_main,
                             is_current: false,
                         });
