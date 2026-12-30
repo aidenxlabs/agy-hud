@@ -73,6 +73,7 @@ fn base_ctx() -> RenderContext {
             vcs: VcsKind::Git,
             conflict: false,
             worktree_name: None,
+            worktrees: Vec::new(),
         }),
         usage_data: Some(UsageData {
             five_hour: Some(30),

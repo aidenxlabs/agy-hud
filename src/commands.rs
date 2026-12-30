@@ -624,6 +624,7 @@ fn run_preview(
             vcs: VcsKind::Git,
             conflict: false,
             worktree_name: None,
+            worktrees: Vec::new(),
         });
         ctx.transcript.tools.push(ToolEntry {
             id: "demo_1".to_owned(),

@@ -2,7 +2,7 @@ use crate::config::{HudConfig, LineLayout};
 use crate::sanitize::sanitize_display_text;
 use crate::types::{
     FileChangeType, FileStats, GitRepoIdentity, GitStatus, LineDiff, StdinData, TrackedFile,
-    VcsKind,
+    VcsKind, WorktreeEntry,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -101,10 +101,15 @@ pub fn collect_vcs_status(config: &HudConfig, stdin: &StdinData) -> Option<GitSt
                 parsed.branch_url = github_ref_url(repo_identity.as_ref(), &parsed.branch);
             }
         }
+        parsed.worktrees = collect_worktrees(config, cwd);
         return Some(parsed);
     }
 
-    fallback_head_or_stdin(cwd, stdin, repo_identity.as_ref(), worktree_name)
+    let mut fallback = fallback_head_or_stdin(cwd, stdin, repo_identity.as_ref(), worktree_name);
+    if let Some(ref mut f) = fallback {
+        f.worktrees = collect_worktrees(config, cwd);
+    }
+    fallback
 }
 
 fn fallback_stdin_branch(config: &HudConfig, stdin: &StdinData) -> Option<GitStatus> {
@@ -223,6 +228,7 @@ pub fn parse_git_porcelain_v2(
         vcs: VcsKind::Git,
         conflict: false,
         worktree_name,
+        worktrees: Vec::new(),
     };
 
     if !dirty {
@@ -438,6 +444,7 @@ pub fn parse_jj_status(output: &str) -> Option<GitStatus> {
         vcs: VcsKind::Jj,
         conflict,
         worktree_name: None,
+        worktrees: Vec::new(),
     })
 }
 
@@ -541,4 +548,133 @@ pub fn parse_github_remote_url(remote: &str) -> Option<GitRepoIdentity> {
         owner: Some(owner.to_owned()),
         name: Some(name.to_owned()),
     })
+}
+
+pub fn has_potential_linked_worktrees(cwd: &Path) -> bool {
+    let Some(dot_git) = find_dot_git_entry(cwd) else {
+        return false;
+    };
+    if dot_git.is_file() {
+        return true;
+    }
+    let worktrees_dir = dot_git.join("worktrees");
+    if worktrees_dir.is_dir() && let Ok(mut it) = fs::read_dir(worktrees_dir) {
+        return it.next().is_some();
+    }
+    false
+}
+
+pub fn parse_git_worktree_porcelain<F: Fn(&Path) -> bool>(
+    porcelain: &str,
+    cwd: &Path,
+    path_exists: F,
+) -> Vec<WorktreeEntry> {
+    let mut entries = Vec::new();
+    let mut current_block: Vec<&str> = Vec::new();
+
+    let mut first_non_bare_seen = false;
+
+    for line in porcelain.lines().chain(std::iter::once("")) {
+        if line.is_empty() {
+            if !current_block.is_empty() {
+                let mut path = String::new();
+                let mut sha = String::new();
+                let mut branch = String::new();
+                let mut is_detached = false;
+                let mut is_bare = false;
+                let mut is_prunable = false;
+
+                for b_line in &current_block {
+                    if let Some(p) = b_line.strip_prefix("worktree ") {
+                        path = p.to_owned();
+                    } else if let Some(s) = b_line.strip_prefix("HEAD ") {
+                        sha = s.to_owned();
+                    } else if let Some(b) = b_line.strip_prefix("branch ") {
+                        branch = b.to_owned();
+                    } else if *b_line == "detached" {
+                        is_detached = true;
+                    } else if *b_line == "bare" {
+                        is_bare = true;
+                    } else if b_line.starts_with("prunable") {
+                        is_prunable = true;
+                    }
+                }
+
+                if !is_bare {
+                    let is_main = !first_non_bare_seen;
+                    first_non_bare_seen = true;
+
+                    if !is_prunable && !path.is_empty() && path_exists(Path::new(&path)) {
+                        let final_branch = if is_detached {
+                            if sha.len() >= 7 {
+                                format!("detached:{}", &sha[..7])
+                            } else {
+                                "(detached)".to_owned()
+                            }
+                        } else if let Some(stripped) = branch.strip_prefix("refs/heads/") {
+                            stripped.to_owned()
+                        } else {
+                            branch
+                        };
+
+                        let name = Path::new(&path)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+
+                        entries.push(WorktreeEntry {
+                            name,
+                            path,
+                            branch: final_branch,
+                            is_main,
+                            is_current: false,
+                        });
+                    }
+                }
+            }
+            current_block.clear();
+        } else {
+            current_block.push(line);
+        }
+    }
+
+    let norm_cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+
+    let mut best_idx = None;
+    let mut max_components = 0;
+
+    for (i, entry) in entries.iter().enumerate() {
+        let entry_path = Path::new(&entry.path);
+        let norm_wt = fs::canonicalize(entry_path).unwrap_or_else(|_| entry_path.to_path_buf());
+        if norm_cwd.starts_with(&norm_wt) {
+            let comp_count = norm_wt.components().count();
+            if comp_count > max_components {
+                max_components = comp_count;
+                best_idx = Some(i);
+            }
+        }
+    }
+
+    if let Some(idx) = best_idx {
+        entries[idx].is_current = true;
+    }
+
+    entries
+}
+
+fn collect_worktrees(config: &HudConfig, cwd: &Path) -> Vec<WorktreeEntry> {
+    use crate::config::WorktreeLayout;
+    if config.git_status.enabled
+        && config.git_status.show_worktree
+        && config.git_status.worktree_layout == WorktreeLayout::Line
+        && config.line_layout == LineLayout::Expanded
+        && has_potential_linked_worktrees(cwd)
+        && let Some(porcelain) = run_git(
+            cwd,
+            &["--no-optional-locks", "worktree", "list", "--porcelain"],
+        )
+    {
+        return parse_git_worktree_porcelain(&porcelain, cwd, |p| p.exists());
+    }
+    Vec::new()
 }

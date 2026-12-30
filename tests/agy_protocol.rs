@@ -216,6 +216,145 @@ fn vcs_skips_unsupported_hg_and_reads_real_git_repo() {
 }
 
 #[test]
+fn worktree_porcelain_parser_and_live_git_discovery() {
+    use agy_hud::config::WorktreeLayout;
+    use agy_hud::types::StdinData;
+    use agy_hud::vcs::{collect_vcs_status, parse_git_worktree_porcelain};
+    use std::fs;
+    use std::path::Path;
+
+    // 1. Nested worktree (.claude/worktrees/hud-demo) + detached + prunable + bare + missing dir
+    let sample = "\
+worktree /Users/dev/claude-hud
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree /Users/dev/claude-hud/.claude/worktrees/hud-demo
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/worktree-hud-demo
+
+worktree /Users/dev/claude-hud-detached
+HEAD abcdef0123456789abcdef0123456789abcdef01
+detached
+
+worktree /Users/dev/claude-hud-ghost
+HEAD 3333333333333333333333333333333333333333
+branch refs/heads/ghost
+prunable gitdir file points to non-existent location
+
+worktree /Users/dev/claude-hud-deleted
+HEAD 4444444444444444444444444444444444444444
+branch refs/heads/deleted
+";
+    let entries = parse_git_worktree_porcelain(
+        sample,
+        Path::new("/Users/dev/claude-hud/.claude/worktrees/hud-demo/src"),
+        |p| p != Path::new("/Users/dev/claude-hud-deleted"),
+    );
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].name, "claude-hud");
+    assert_eq!(entries[0].branch, "main");
+    assert!(entries[0].is_main && !entries[0].is_current);
+    assert_eq!(entries[1].name, "hud-demo");
+    assert_eq!(entries[1].branch, "worktree-hud-demo");
+    assert!(!entries[1].is_main && entries[1].is_current);
+    assert_eq!(entries[2].branch, "detached:abcdef0");
+    assert!(!entries[2].is_main && !entries[2].is_current);
+
+    // 2. Sibling prefix collision: /work/app vs /work/app-wt
+    let sibling_sample = "\
+worktree /work/app
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree /work/app-wt
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/feat
+";
+    let sib = parse_git_worktree_porcelain(sibling_sample, Path::new("/work/app-wt/sub"), |_| true);
+    assert!(
+        !sib[0].is_current,
+        "/work/app must not match /work/app-wt/sub"
+    );
+    assert!(sib[1].is_current);
+
+    // 3. Live git repo: single checkout -> empty worktrees; add nested worktree -> discovered from both main & linked
+    let root = unique_temp_dir("wt_live");
+    let main_repo = root.join("main-repo");
+    let _ = fs::create_dir_all(&main_repo);
+    let _ = Command::new("git")
+        .args(["init", "-b", "main"])
+        .current_dir(&main_repo)
+        .output();
+    let _ = Command::new("git")
+        .args(["config", "user.email", "dev@example.com"])
+        .current_dir(&main_repo)
+        .output();
+    let _ = Command::new("git")
+        .args(["config", "user.name", "Dev"])
+        .current_dir(&main_repo)
+        .output();
+    let _ = fs::write(main_repo.join("lib.rs"), "pub fn ok() {}\n");
+    let _ = Command::new("git")
+        .args(["add", "."])
+        .current_dir(&main_repo)
+        .output();
+    let _ = Command::new("git")
+        .args(["commit", "-m", "init"])
+        .current_dir(&main_repo)
+        .output();
+
+    let mut cfg = agy_hud::config::HudConfig::default();
+    cfg.git_status.show_worktree = true;
+    cfg.git_status.worktree_layout = WorktreeLayout::Line;
+
+    let stdin_main = StdinData {
+        cwd: Some(main_repo.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let st_single = collect_vcs_status(&cfg, &stdin_main).expect("git status");
+    assert!(
+        st_single.worktrees.is_empty(),
+        "single checkout fast-gate should skip worktree list"
+    );
+
+    let nested_wt = main_repo.join(".worktrees").join("feat-wt");
+    let _ = Command::new("git")
+        .args([
+            "worktree",
+            "add",
+            "-b",
+            "feat-branch",
+            &nested_wt.to_string_lossy(),
+        ])
+        .current_dir(&main_repo)
+        .output();
+
+    // From main checkout: both worktrees returned, main is_current
+    let st_from_main = collect_vcs_status(&cfg, &stdin_main).expect("git status from main");
+    assert_eq!(st_from_main.worktrees.len(), 2);
+    assert!(st_from_main.worktrees[0].is_main && st_from_main.worktrees[0].is_current);
+    assert!(!st_from_main.worktrees[1].is_main && !st_from_main.worktrees[1].is_current);
+
+    // From nested linked worktree: both worktrees returned, feat-wt is_current
+    let stdin_wt = StdinData {
+        cwd: Some(nested_wt.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let st_from_wt = collect_vcs_status(&cfg, &stdin_wt).expect("git status from wt");
+    assert_eq!(st_from_wt.worktrees.len(), 2);
+    assert!(!st_from_wt.worktrees[0].is_current);
+    assert!(st_from_wt.worktrees[1].is_current && st_from_wt.worktrees[1].name == "feat-wt");
+
+    // Delete nested_wt without `git worktree prune` -> filtered out, only 1 left
+    let _ = fs::remove_dir_all(&nested_wt);
+    let st_after_rm = collect_vcs_status(&cfg, &stdin_main).expect("git status after rm");
+    assert!(st_after_rm.worktrees.len() < 2);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn transcript_incremental_cache_matches_full_parse_and_advances_offset() {
     let dir = unique_temp_dir("trans_cache");
     let cache_dir = dir.join("cache");

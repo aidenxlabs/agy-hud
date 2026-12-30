@@ -439,6 +439,15 @@ pub enum VcsKind {
     Jj,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorktreeEntry {
+    pub name: String,
+    pub path: String,
+    pub branch: String,
+    pub is_main: bool,
+    pub is_current: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct GitStatus {
     pub branch: String,
@@ -451,6 +460,7 @@ pub struct GitStatus {
     pub vcs: VcsKind,
     pub conflict: bool,
     pub worktree_name: Option<String>,
+    pub worktrees: Vec<WorktreeEntry>,
 }
 
 #[derive(Debug, Clone, Default)]
