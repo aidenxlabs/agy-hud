@@ -613,6 +613,25 @@ fn run_preview(
 
     let mut ctx = build_render_context(stdin_data, cfg, None, home_dir, None, now_ms);
     if is_synthetic_demo {
+        let mut worktree_name = None;
+        let mut worktrees = Vec::new();
+        if ctx.config.git_status.show_worktree {
+            worktree_name = Some("feat-ui".to_owned());
+            worktrees.push(crate::types::WorktreeEntry {
+                name: "agy-hud".to_owned(),
+                path: "/Users/dev/agy-hud".to_owned(),
+                branch: "main".to_owned(),
+                is_main: true,
+                is_current: true,
+            });
+            worktrees.push(crate::types::WorktreeEntry {
+                name: "feat-ui".to_owned(),
+                path: "/Users/dev/feat-ui".to_owned(),
+                branch: "feat-ui".to_owned(),
+                is_main: false,
+                is_current: false,
+            });
+        }
         ctx.git_status = Some(GitStatus {
             branch: "main".to_owned(),
             is_dirty: true,
@@ -623,8 +642,8 @@ fn run_preview(
             branch_url: None,
             vcs: VcsKind::Git,
             conflict: false,
-            worktree_name: None,
-            worktrees: Vec::new(),
+            worktree_name,
+            worktrees,
         });
         ctx.transcript.tools.push(ToolEntry {
             id: "demo_1".to_owned(),

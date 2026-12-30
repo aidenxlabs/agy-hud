@@ -770,6 +770,21 @@ fn preview_supports_inline_set_custom_state_and_last_heartbeat() {
     let (root, home, cfg) = temp_sandbox("preview_cli");
     let data_dir = cfg.join("agy-hud-data");
 
+    let out_zh = run_bin(
+        &[
+            "preview",
+            "--set",
+            "gitStatus.showWorktree=true",
+            "--set",
+            "language=zh-Hans",
+        ],
+        None,
+        &home,
+        &[],
+    );
+    let zh_text = String::from_utf8_lossy(&out_zh.stdout);
+    assert!(strip_ansi(&zh_text).contains("工作树: agy-hud (main) │ ⎇ "));
+
     // 1. Default preview with inline --set language=zh-Hans --width 90
     let out1 = run_bin(
         &["preview", "--set", "language=zh-Hans", "--width", "90"],

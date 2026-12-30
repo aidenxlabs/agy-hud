@@ -48,18 +48,35 @@ pub fn render_expanded(ctx: &RenderContext, width: Option<usize>, now_ms: i64) -
     let mut rows: Vec<(bool, Vec<ElementSlot>)> = Vec::new();
     while !slots.is_empty() {
         let cur_elem = slots[0].element;
-        if cur_elem == HudElement::Project
-            && let Some(details) = render_file_details(ctx)
-        {
-            rows.push((false, vec![slots.remove(0)]));
-            rows.push((
-                false,
-                vec![ElementSlot {
-                    element: HudElement::Project,
-                    items: vec![RenderedElement::plain(details)],
-                }],
-            ));
-            continue;
+        if cur_elem == HudElement::Project {
+            let details = render_file_details(ctx);
+            let worktrees = crate::render::project::render_worktrees_line(ctx);
+
+            if details.is_some() || worktrees.is_some() {
+                rows.push((false, vec![slots.remove(0)]));
+
+                if let Some(d) = details {
+                    rows.push((
+                        false,
+                        vec![ElementSlot {
+                            element: HudElement::Project,
+                            items: vec![RenderedElement::plain(d)],
+                        }],
+                    ));
+                }
+
+                if let Some(w) = worktrees {
+                    rows.push((
+                        false,
+                        vec![ElementSlot {
+                            element: HudElement::Project,
+                            items: vec![RenderedElement::plain(w)],
+                        }],
+                    ));
+                }
+
+                continue;
+            }
         }
         if let Some(group) = ctx
             .config

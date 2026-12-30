@@ -1,7 +1,7 @@
 use crate::ansi::paint;
 use crate::config::{
     AddedDirsLayout, BranchOverflow, CustomLinePosition, FirstLineSegment, HudColorName,
-    HudColorValue, LineLayout, PathLevels,
+    HudColorValue, LineLayout, PathLevels, WorktreeLayout,
 };
 use crate::i18n::{MessageKey, t};
 use crate::metrics::{format_auth_segment, format_usd, session_cost};
@@ -550,6 +550,7 @@ fn render_vcs_block(ctx: &RenderContext, st: &GitStatus) -> Option<String> {
 
     if gcfg.show_worktree
         && let Some(wt) = &st.worktree_name
+        && !has_standalone_worktrees_line(ctx, st)
     {
         let clean_wt = sanitize_display_text(wt);
         if !clean_wt.is_empty() {
@@ -645,4 +646,66 @@ fn format_file_counts(fs: &crate::types::FileStats) -> Option<String> {
         counts.push(format!("?{}", fs.untracked));
     }
     (!counts.is_empty()).then(|| counts.join(" "))
+}
+
+fn has_standalone_worktrees_line(ctx: &RenderContext, st: &GitStatus) -> bool {
+    ctx.config.line_layout == LineLayout::Expanded
+        && ctx.config.git_status.enabled
+        && ctx.config.git_status.show_worktree
+        && ctx.config.git_status.worktree_layout == WorktreeLayout::Line
+        && st.vcs == VcsKind::Git
+        && st.worktrees.len() >= 2
+}
+
+pub fn render_worktrees_line(ctx: &RenderContext) -> Option<String> {
+    let st = ctx.git_status.as_ref()?;
+    if !has_standalone_worktrees_line(ctx, st) {
+        return None;
+    }
+
+    let colors = &ctx.config.colors;
+    let total = st.worktrees.len();
+    const MAX_VISIBLE: usize = 5;
+
+    let mut selected: Vec<usize> = (0..total.min(MAX_VISIBLE)).collect();
+    if total > MAX_VISIBLE
+        && let Some(current_idx) = st.worktrees.iter().position(|w| w.is_current)
+        && current_idx >= MAX_VISIBLE
+    {
+        selected[MAX_VISIBLE - 1] = current_idx;
+    }
+
+    let mut items = Vec::new();
+    for &idx in &selected {
+        let wt = &st.worktrees[idx];
+        let clean_name = display_label(Some(&wt.name), 32, "…");
+        let clean_branch = display_label(Some(&wt.branch), 40, "…");
+
+        let path = std::path::Path::new(&wt.path);
+        let linked_name = safe_hyperlink(get_file_href(path).as_deref(), &clean_name);
+
+        let prefix = if !wt.is_main { "⎇ " } else { "" };
+        let formatted = format!("{prefix}{linked_name} ({clean_branch})");
+
+        if wt.is_current {
+            items.push(paint(&colors.git_branch, &formatted));
+        } else {
+            items.push(paint(&colors.label, &formatted));
+        }
+    }
+
+    if total > MAX_VISIBLE {
+        items.push(paint(
+            &colors.label,
+            &format!("+{} more", total - MAX_VISIBLE),
+        ));
+    }
+
+    let label = t(ctx.config.language, MessageKey::LabelWorktrees);
+    let out = format!(
+        "{}{}",
+        paint(&colors.label, &format!("{label}: ")),
+        items.join(&paint(&colors.label, " │ "))
+    );
+    Some(out)
 }

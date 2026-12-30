@@ -850,3 +850,137 @@ fn live_agy_fresh_session_zero_context_and_legacy_config_compat() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+#[test]
+fn worktree_line_expanded_inline_compact_cap_and_sanitization() {
+    use agy_hud::config::{LineLayout, WorktreeLayout};
+    use agy_hud::types::{GitStatus, VcsKind, WorktreeEntry};
+
+    // Case A
+    let mut ctx = base_ctx();
+    ctx.config.line_layout = LineLayout::Expanded;
+    ctx.config.git_status.enabled = true;
+    ctx.config.git_status.show_worktree = true;
+    ctx.config.git_status.worktree_layout = WorktreeLayout::Line;
+    let mut st = GitStatus {
+        branch: "worktree-hud-demo".to_owned(),
+        is_dirty: true,
+        ahead: 0,
+        behind: 0,
+        file_stats: None,
+        line_diff: None,
+        branch_url: None,
+        vcs: VcsKind::Git,
+        conflict: false,
+        worktree_name: Some("hud-demo".to_owned()),
+        worktrees: vec![
+            WorktreeEntry {
+                name: "agy-hud".to_owned(),
+                path: "/Users/dev/agy-hud".to_owned(),
+                branch: "main".to_owned(),
+                is_main: true,
+                is_current: false,
+            },
+            WorktreeEntry {
+                name: "hud-demo".to_owned(),
+                path: "/Users/dev/hud-demo".to_owned(),
+                branch: "worktree-hud-demo".to_owned(),
+                is_main: false,
+                is_current: true,
+            },
+        ],
+    };
+    ctx.git_status = Some(st.clone());
+
+    let lines = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let l0 = strip_ansi(&lines[0]);
+    assert!(
+        l0.contains("git:(worktree-hud-demo*)"),
+        "line 0 contains git:(worktree-hud-demo*)"
+    );
+    assert!(
+        !l0.contains("⎇ hud-demo"),
+        "line 0 does NOT contain deduplicated inline"
+    );
+
+    let l1_stripped = strip_ansi(&lines[1]);
+    assert_eq!(
+        l1_stripped,
+        "Worktrees: agy-hud (main) │ ⎇ hud-demo (worktree-hud-demo)"
+    );
+
+    let raw_l1 = &lines[1];
+    assert!(
+        raw_l1.contains("\x1b]8;;file://"),
+        "raw line 1 contains OSC-8"
+    );
+    assert!(
+        raw_l1.contains("\x1b[2m"),
+        "raw line 1 contains colors.label"
+    );
+    assert!(
+        raw_l1.contains("\x1b[36m"),
+        "raw line 1 contains colors.git_branch"
+    );
+
+    // Case B
+    ctx.config.language = agy_hud::i18n::Language::ZhHans;
+    let lines_b = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    assert!(strip_ansi(&lines_b[1]).starts_with("工作树: "));
+
+    // Case C
+    ctx.config.language = agy_hud::i18n::Language::En;
+    ctx.config.line_layout = LineLayout::Compact;
+    ctx.config.git_status.worktree_layout = WorktreeLayout::Inline;
+    let lines_c = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let c_stripped = lines_c
+        .iter()
+        .map(|s| strip_ansi(s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!c_stripped.contains("Worktrees:"));
+    assert!(strip_ansi(&lines_c[0]).contains("git:(worktree-hud-demo* ⎇ hud-demo)"));
+
+    // Case D
+    ctx.config.line_layout = LineLayout::Expanded;
+    ctx.config.git_status.worktree_layout = WorktreeLayout::Line;
+    st.worktrees.pop(); // keep only 1
+    ctx.git_status = Some(st.clone());
+    let lines_d = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let d_stripped = lines_d
+        .iter()
+        .map(|s| strip_ansi(s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!d_stripped.contains("Worktrees:"));
+
+    // Case E
+    let mut e_wts = Vec::new();
+    for i in 0..7 {
+        e_wts.push(WorktreeEntry {
+            name: format!("wt-{}", i),
+            path: format!("/path/wt-{}", i),
+            branch: if i == 6 {
+                "\x1b[31mmalicious\u{202e}branch".to_owned()
+            } else {
+                format!("b-{}", i)
+            },
+            is_main: i == 0,
+            is_current: i == 6,
+        });
+    }
+    st.worktrees = e_wts;
+    st.worktree_name = Some("wt-6".to_owned());
+    ctx.git_status = Some(st);
+    let lines_e = render_hud(&ctx, Some(140), FIXED_NOW_MS);
+    let e_stripped = strip_ansi(&lines_e[1]);
+    assert!(
+        e_stripped.contains("wt-6"),
+        "e_stripped contains active 7th worktree: {}",
+        e_stripped
+    );
+    assert!(
+        e_stripped.ends_with("│ +2 more"),
+        "e_stripped ends with +2 more"
+    );
+    assert!(!e_stripped.contains("\x1b[31m"), "no malicious ANSI");
+}
